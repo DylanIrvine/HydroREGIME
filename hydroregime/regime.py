@@ -168,12 +168,12 @@ def flow_weighted_seasonality(dates, q):
     return float((np.arctan2(y, x) % (2 * np.pi)) / (2 * np.pi) * DAYS_IN_YEAR + 1), float(np.hypot(x, y))
 
 
-def summer_share(daily, wet_months=(11, 12, 1, 2, 3, 4)):
-    # share of the record's volume that falls in the warm half of the year (Nov to Apr)
-    m = pd.DatetimeIndex(daily['Date']).month
+def season_shares(daily, scheme=periods.DEFAULT_SCHEME):
+    # share of the record's volume that falls in each season
+    names, _ = periods.season_labels(daily['Date'], scheme)
     q = daily['Q'].to_numpy()
     tot = q.sum()
-    return float(q[np.isin(m, wet_months)].sum() / tot) if tot > 0 else np.nan
+    return {n: (float(q[names == n].sum() / tot) if tot > 0 else np.nan) for n in periods.season_order(scheme)}
 
 
 # %% Colwell
@@ -243,7 +243,7 @@ def flow_onset(daily, start_month=9):
 
 
 # %% IHA
-def iha(daily, start_month=9, low_level=None, high_level=None, zero_threshold=0.0):
+def iha(daily, start_month=9, low_level=None, high_level=None, zero_threshold=0.0, unit=None):
     """The 33 Indicators of Hydrologic Alteration, one row per complete water year.
 
     low_level / high_level: pulse thresholds. IHA's defaults are the 25th and 75th percentiles of
@@ -288,16 +288,34 @@ def iha(daily, start_month=9, low_level=None, high_level=None, zero_threshold=0.
         r = roc[roc['WaterYear'] == y].iloc[0]
         row['Rise rate'], row['Fall rate'], row['Reversals'] = r['Rise rate'], r['Fall rate'], r['Reversals']
         rows.append(row)
-    return pd.DataFrame(rows), float(low_level), float(high_level)
+    table = pd.DataFrame(rows)
+    if unit:
+        table = table.rename(columns={c: iha_name_with_unit(c, unit) for c in table.columns})
+    return table, float(low_level), float(high_level)
+
+
+def iha_name_with_unit(name, unit):
+    # the unit of each IHA parameter, written into its name
+    if name == 'WaterYear' or '(' in name:
+        return name
+    if name.endswith(' mean') or '-day' in name:
+        return f'{name} ({unit})'
+    if name in ('Rise rate', 'Fall rate'):
+        return f'{name} ({unit} per day)'
+    if name in ('Zero-flow days',):
+        return f'{name} (days)'
+    if name.endswith('count') or name == 'Reversals':
+        return f'{name} (per year)'
+    return name
 
 
 IHA_GROUPS = {
-    'Group 1: magnitude of monthly flows': lambda c: c.endswith(' mean'),
-    'Group 2: magnitude and duration of annual extremes': lambda c: ('-day' in c) or c in (
-        'Zero-flow days', 'Base flow index (7-day min / mean)'),
+    'Group 1: magnitude of monthly flows': lambda c: ' mean' in c and not c.startswith('Base'),
+    'Group 2: magnitude and duration of annual extremes': lambda c: ('-day' in c and not c.startswith('Base'))
+    or c.startswith(('Zero-flow days', 'Base flow index')),
     'Group 3: timing of annual extremes': lambda c: c.startswith('Date of'),
     'Group 4: frequency and duration of pulses': lambda c: 'pulse' in c,
-    'Group 5: rate and frequency of change': lambda c: c in ('Rise rate', 'Fall rate', 'Reversals'),
+    'Group 5: rate and frequency of change': lambda c: c.startswith(('Rise rate', 'Fall rate', 'Reversals')),
 }
 
 
@@ -341,7 +359,7 @@ def _lmoments(x):
     return l1, l2, l3, l4
 
 
-def mag7(daily, start_month=10):
+def mag7(daily, start_month=10, unit=''):
     """The 'Magnificent Seven' (Archfield et al. 2014), computed as in USGS EflowStats.
 
     lam1: mean daily flow (the L-mean); tau2, tau3, tau4: L-CV, L-skewness and L-kurtosis of daily
@@ -370,19 +388,19 @@ def mag7(daily, start_month=10):
     else:
         phase = 365.25 if b2 > 0 else (365.25 / 2 if b2 < 0 else np.nan)
     return pd.DataFrame([
-        ('lam1', l1, 'Mean daily flow (L-mean)'),
-        ('tau2', l2 / l1 if l1 else np.nan, 'L-CV: variability'),
-        ('tau3', l3 / l2 if l2 else np.nan, 'L-skewness'),
-        ('tau4', l4 / l2 if l2 else np.nan, 'L-kurtosis'),
-        ('ar1', ar1, 'Day-to-day persistence after removing the monthly means'),
-        ('amplitude', amplitude, 'Strength of the seasonal cycle'),
-        ('phase', float(phase), 'Day of year when the seasonal cycle peaks'),
-    ], columns=['Index', 'Value', 'Meaning'])
+        ('lam1', l1, unit, 'Mean daily flow (L-mean)'),
+        ('tau2', l2 / l1 if l1 else np.nan, 'none (ratio)', 'L-CV: variability'),
+        ('tau3', l3 / l2 if l2 else np.nan, 'none (ratio)', 'L-skewness'),
+        ('tau4', l4 / l2 if l2 else np.nan, 'none (ratio)', 'L-kurtosis'),
+        ('ar1', ar1, 'none (correlation)', 'Day-to-day persistence after removing the monthly means'),
+        ('amplitude', amplitude, 'standard deviations', 'Strength of the seasonal cycle (of standardised flow)'),
+        ('phase', float(phase), 'day of the calendar year', 'When the seasonal cycle peaks'),
+    ], columns=['Index', 'Value', 'Unit', 'Meaning'])
 
 
 # %% the whole-record table, grouped by flow regime component
 def record_metrics(daily, unit, start_month=9, zero_threshold=0.0, high_level=None, low_level=None,
-                   merge_gap_days=5, ann_extremes=None):
+                   merge_gap_days=5, ann_extremes=None, scheme=periods.DEFAULT_SCHEME):
     q = daily['Q'].to_numpy(dtype=float)
     dates = daily['Date']
     d, years, by = _year_frames(daily, start_month)
@@ -439,7 +457,8 @@ def record_metrics(daily, unit, start_month=9, zero_threshold=0.0, high_level=No
     m, c = flow_weighted_seasonality(dates, q)
     add('Timing', 'Flow-weighted mean day of year', m)
     add('Timing', 'Seasonality of flow (0 to 1)', c, '0 spread through the year, 1 all on one day')
-    add('Timing', 'Share of flow in Nov to Apr', summer_share(daily))
+    for n, share in season_shares(daily, scheme).items():
+        add('Timing', f'Share of flow in {n} ({periods.span_text(periods.resolve(scheme)[n])})', share)
     # rate of change
     roc = rate_of_change(daily, start_month)
     if len(roc):

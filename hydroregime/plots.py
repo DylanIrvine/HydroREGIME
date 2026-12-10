@@ -196,7 +196,7 @@ def envelope(env, unit, start_month=9, log=False):
     ax.fill_between(x, env['P5'], env['P95'], color=BLUE, alpha=0.18, lw=0, label='5th to 95th percentile')
     ax.fill_between(x, env['P25'], env['P75'], color=BLUE, alpha=0.4, lw=0, label='25th to 75th percentile')
     ax.plot(x, env['P50'], color='black', lw=1.0, label='Median')
-    ax.plot(x, env['Mean'], color=TANGELO, lw=0.8, ls='--', label='Mean')
+    ax.plot(x, env['Mean'], color=TANGELO, lw=1.8, label='Mean')
     _month_axis(ax, start_month)
     yaxis(ax, env[['P5', 'P95', 'Mean']].to_numpy().ravel(), log)
     ax.set_ylabel(f'Flow ({unit})')
@@ -204,17 +204,27 @@ def envelope(env, unit, start_month=9, log=False):
     return fig
 
 
+def year_label(year, start_month):
+    # how a water year is written on the figures: 1990 for a January start, otherwise 1990-1991
+    year = int(year)
+    return f'{year}' if start_month == 1 else f'{year}-{year + 1}'
+
+
 def cumulative(cum, start_month=9, highlight=None, volume='GL', factor=1.0, log=False):
+    # one grey line per water year, the mean dashed, the wettest and driest years in blue and red, and
+    # the user's year in black (as in HydroPOINT)
     fig, ax = _fig(16, 7)
-    cum = cum[cum['Day'] <= 365]        # leave out the 366th day of leap years
-    cum = cum.assign(V=cum['Cumulative (GL)'] * factor)
-    for y, g in cum.groupby('WaterYear'):
-        ax.plot(g['Day'], g['V'], color='0.65', lw=0.6)
-    med = cum.groupby('Day')['V'].median()
-    ax.plot(med.index, med.to_numpy(), color='black', lw=1.4, label='Median')
-    if highlight is not None and highlight in set(cum['WaterYear']):
-        g = cum[cum['WaterYear'] == highlight]
-        ax.plot(g['Day'], g['V'], color=CARMINE, lw=1.4, label=str(highlight))
+    cum = cum[cum['Day'] <= 365].assign(V=lambda c: c['Cumulative (GL)'] * factor)   # no 29 Feb day
+    wide = cum.pivot(index='Day', columns='WaterYear', values='V')
+    ax.plot(wide.index, wide.to_numpy(), color='0.8', lw=0.6)
+    ax.plot([], [], color='0.8', lw=0.6, label='Each year')
+    ax.plot(wide.index, wide.mean(axis=1), color='#808080', lw=1.4, ls='--', label='Mean')
+    totals = wide.iloc[-1]
+    wet, dry = int(totals.idxmax()), int(totals.idxmin())
+    ax.plot(wide.index, wide[wet], color=BLUE, lw=1.6, label=f'Wettest ({year_label(wet, start_month)})')
+    ax.plot(wide.index, wide[dry], color=CARMINE, lw=1.6, label=f'Driest ({year_label(dry, start_month)})')
+    if highlight is not None and highlight in wide.columns:
+        ax.plot(wide.index, wide[highlight], color='black', lw=1.6, label=year_label(highlight, start_month))
     _month_axis(ax, start_month)
     yaxis(ax, cum['V'], log)
     ax.set_ylabel(f'Cumulative volume ({volume})')

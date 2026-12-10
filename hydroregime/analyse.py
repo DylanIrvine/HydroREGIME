@@ -12,7 +12,7 @@ from . import alteration, baseflow, extremes, fdc, kennard, periods, permanence,
 @dataclass
 class Settings:
     start_month: int = 9                  # water year starts in September
-    season_scheme: str = periods.DEFAULT_SCHEME
+    season_scheme: str | dict = periods.DEFAULT_SCHEME   # a preset name, or {name: [months]}
     area_km2: float | None = None
     zero_threshold: float = 0.0           # no-flow threshold, in the analysis unit
     # Lyne and Hollick
@@ -130,11 +130,12 @@ def run(prep, s=None, rain=None, n_boot=None):
     sp = sp.merge(regime.annual_spell_stats(R['low_spells'], years, s.start_month, 'Low spells: '), on='WaterYear')
     sp = sp.merge(regime.annual_spell_stats(R['no_flow_spells'], years, s.start_month, 'No-flow spells: '), on='WaterYear')
     R['annual_spells'] = sp
-    R['metrics'] = regime.record_metrics(daily, unit, s.start_month, s.zero_threshold, hi, lo, s.merge_gap_days)
-    iha_t, iha_lo, iha_hi = regime.iha(daily, s.start_month, zero_threshold=s.zero_threshold)
+    R['metrics'] = regime.record_metrics(daily, unit, s.start_month, s.zero_threshold, hi, lo, s.merge_gap_days,
+                                         scheme=s.season_scheme)
+    iha_t, iha_lo, iha_hi = regime.iha(daily, s.start_month, zero_threshold=s.zero_threshold, unit=unit)
     R['iha'], R['iha_levels'] = iha_t, (iha_lo, iha_hi)
     R['iha_summary'] = regime.iha_summary(iha_t) if len(iha_t) else pd.DataFrame()
-    R['mag7'] = regime.mag7(daily)
+    R['mag7'] = regime.mag7(daily, unit=unit)
     R['onset'] = regime.flow_onset(daily, s.start_month)
 
     # permanence and the Kennard-style description

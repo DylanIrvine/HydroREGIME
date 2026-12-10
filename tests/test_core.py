@@ -236,3 +236,39 @@ def test_run_on_the_example():
     assert R['kennard'][0] == 10
     assert R['permanence_record'] == permanence.INTERMITTENT
     assert len(R['annual']) >= 29
+
+
+# %% seasons
+def test_own_seasons_cover_the_year_once():
+    s = periods.from_starts(['Wet', 'Build-up', 'Dry'], [12, 9, 5])
+    assert s == {'Wet': [12, 1, 2, 3, 4], 'Build-up': [9, 10, 11], 'Dry': [5, 6, 7, 8]}
+    assert sorted(m for ms in s.values() for m in ms) == list(range(1, 13))
+    with pytest.raises(ValueError):
+        periods.from_starts(['A', 'B'], [3, 3])
+
+
+def test_season_that_wraps_the_new_year():
+    s = periods.from_starts(['Wet', 'Dry'], [11, 5])
+    d = daily_frame(np.ones(3 * 365), start='2000-01-01')
+    out = summaries.seasonal(d, 'ML/d', s)
+    wet = out[out['Season'] == 'Wet']
+    # Wet 2000 is Nov 2000 to Apr 2001, which has 181 days
+    assert wet['SeasonYear'].tolist() == [2000, 2001] and wet['Volume (ML)'].iloc[0] == pytest.approx(181.0)
+    assert periods.season_labels(pd.DatetimeIndex(['2001-02-01']), s)[1][0] == 2000
+
+
+def test_northern_hemisphere_preset():
+    s = 'Northern Hemisphere (Winter = Dec to Feb)'
+    assert periods.season_labels(pd.DatetimeIndex(['2001-07-15']), s)[0][0] == 'Summer'
+
+
+# %% water year naming: labelled by the year it starts in, everywhere
+def test_water_years_are_named_by_their_start_year():
+    from hydroregime import plots
+    d = daily_frame(np.ones(3 * 365 + 1), start='1990-09-01')
+    assert summaries.annual(d, 'ML/d', 9)['WaterYear'].tolist() == [1990, 1991, 1992]
+    assert extremes.annual_maxima(d, 9)['WaterYear'].tolist() == [1990, 1991, 1992]
+    assert permanence.by_year(d, 9)['WaterYear'].tolist() == [1990, 1991, 1992]
+    d1 = daily_frame(np.ones(2 * 365), start='1990-01-01')
+    assert summaries.annual(d1, 'ML/d', 1)['WaterYear'].tolist() == [1990, 1991]
+    assert plots.year_label(1990, 9) == '1990-1991' and plots.year_label(1990, 1) == '1990'

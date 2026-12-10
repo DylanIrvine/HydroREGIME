@@ -2,7 +2,7 @@
 
 Flow regime statistics for a river hydrograph: the hydrological and ecological statistics, in one place.
 
-Current version: 0.1.1
+Current version: 0.1.3
 
 A Streamlit app and Python package that takes a flow record from any spreadsheet and gives water year,
 seasonal and monthly summaries in the style of the Bureau of Meteorology's Hydrologic Reference Stations,
@@ -36,7 +36,11 @@ Sidebar:
    L/min, L/h, ML/h, ft³/s, US Mgal/d. Gap warning length (7 days by default), negative flows (missing or
    kept), and for sub-daily data the hour a day starts (midnight or 9 am).
 5. **Catchment and periods.** Catchment area (optional, for runoff in mm), the month the water year starts
-   (September by default), and the seasons (four seasons, or wet November to April and dry May to October).
+   (September by default), and the seasons: Southern Hemisphere (summer December to February), Northern
+   Hemisphere (winter December to February), wet and dry for the southern tropics (wet November to April), or
+   your own. For your own, name each season and give the month it starts; each runs to the month before the
+   next one starts, so the year is covered once (e.g. Wet from December, Dry from May, Build-up from
+   September).
 6. **Rainfall (optional).** A column in the flow file or a separate file (a HydroSILO or HydroPOINT export
    works).
 
@@ -48,7 +52,8 @@ Main window tabs:
   picture of the record.
 - **Summary.** The record, water years (volume, mean, median, minimum, maximum, Q10, Q50, Q90, no-flow
   days, runoff, BFI), seasonal and monthly volumes, the day-of-year percentile envelope, cumulative volume
-  through each water year, and the days by which 25, 50 and 75% of each year's flow has passed. Volumes
+  through each water year (every year in grey, the mean dashed, the wettest year in blue, the driest in red
+  and a year you choose in black, labelled 1990 for a January start or 1990-1991 otherwise), and the days by which 25, 50 and 75% of each year's flow has passed. Volumes
   can be shown in ML, GL, km³ or m³, on linear or log axes (dry months sit on a short linear stretch at the
   bottom of a log axis, since zero can't go on one).
 - **Flow duration.** The curve (before and after a date, if one is set), exceedance flows for the record,
@@ -74,7 +79,8 @@ Main window tabs:
   seasons.
 - **Figures.** Every flow plot can have a log y axis; linear axes start at 0. The baseflow plot shows the
   fitted alpha (and how it was set), Eckhardt's a and BFImax, and the whole-record BFI of each filter.
-- **Downloads.** A workbook with the settings, the cleaned daily record with baseflow and every table, each
+- **Downloads.** A workbook (every column header gives its unit; the Settings sheet states how water years,
+  seasons and calendar years are named) with the settings, the cleaned daily record with baseflow and every table, each
   figure as a PNG (300 or 600 dpi), or everything as a zip.
 
 ## Method notes
@@ -88,8 +94,11 @@ Main window tabs:
   extrapolated.
 - **Sub-daily data** are averaged to daily means (part days at the ends are dropped). The highest value in
   each day is kept for the instantaneous flood series.
-- **Periods.** Water years are labelled by the year they start in. Only complete water years, seasons and
-  months are reported. Percentiles use the exceedance convention.
+- **Periods.** Water years are labelled by the year they start in. A season that crosses the new year is
+  labelled by the year it starts in (Wet 2024 is November 2024 to April 2025). Only complete water years, seasons and
+  months are reported. Qx follows the exceedance convention (Q10 is
+  the flow exceeded 10% of the time, a high flow) and is written out in full in every header; the day-of-year
+  envelope uses ordinary percentiles (the 95th percentile is a high flow), also written out.
 - **Lyne and Hollick.** Three-pass filter with 30 reflected values at each end (Ladson et al. 2013), run on
   the interpolated record. Each pass starts with all of the first value as quickflow, as in HydroSTITCH, so
   baseflow in the first and last couple of months sits slightly low (on a constant flow, BFI is 0.998 for
@@ -117,7 +126,8 @@ Main window tabs:
   the 12 metrics as defined in their Appendix S1: magnitudes divided by the mean daily flow, flow duration
   percentiles, calendar months, 7-day independence between spells and peaks, and the 1-year ARI flood from
   the partial series (taken as the n-th largest independent peak in n years). Calculated from complete
-  calendar years. The tree classed 81.2% of their 830 gauges correctly; the share of each leaf's gauges
+  calendar years. It is for Australian rivers only: its monthly metrics are June, July, August and January
+  flows. The tree classed 81.2% of their 830 gauges correctly; the share of each leaf's gauges
   that were truly in its class (read off their Fig. 8) is reported, and values within 10% of a split are
   flagged.
 - **Frequency analysis.** L-moment fits (Hosking and Wallis 1997); LP3 on log10 values. Zero years are

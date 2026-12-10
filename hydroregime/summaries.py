@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 
 from . import periods, units
+from .fdc import qname
 
 
 def volume_ml(daily, unit):
@@ -40,7 +41,7 @@ def annual(daily, unit, start_month=9, area_km2=None, zero_threshold=0.0, basefl
                f'Mean ({unit})': q.mean(), f'Median ({unit})': np.median(q),
                f'Minimum ({unit})': q.min(), f'Maximum ({unit})': q.max(),
                'Date of maximum': g['Date'].iloc[int(np.argmax(q))],
-               f'Q10 ({unit})': _exceed(q, 10), f'Q50 ({unit})': _exceed(q, 50), f'Q90 ({unit})': _exceed(q, 90),
+               qname(10, unit): _exceed(q, 10), qname(50, unit): _exceed(q, 50), qname(90, unit): _exceed(q, 90),
                'No-flow days': int((q <= zero_threshold).sum())}
         if area_km2:
             row['Runoff (mm)'] = g['ML'].sum() / area_km2
@@ -164,7 +165,7 @@ def record_summary(daily, unit, start_month=9, area_km2=None, ann=None):
              ('Days', len(daily)), ('Complete water years', len(years)),
              ('Interpolated days (%)', 100.0 * daily['Interpolated'].mean()),
              (f'Mean daily flow ({unit})', q.mean()), (f'Median daily flow ({unit})', np.median(q)),
-             (f'Q10 ({unit})', _exceed(q, 10)), (f'Q50 ({unit})', _exceed(q, 50)), (f'Q90 ({unit})', _exceed(q, 90)),
+             (qname(10, unit), _exceed(q, 10)), (qname(50, unit), _exceed(q, 50)), (qname(90, unit), _exceed(q, 90)),
              (f'Highest daily flow ({unit})', q.max()), (f'Lowest daily flow ({unit})', q.min())]
     if ann is not None and len(ann):
         v = ann['Volume (GL)']

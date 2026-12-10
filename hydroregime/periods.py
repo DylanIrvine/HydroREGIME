@@ -3,8 +3,10 @@
 # conventions:
 #   water year label: the calendar year the water year STARTS in. With a September start,
 #                     Sep 2024 to Aug 2025 is water year 2024.
-#   season label:     the calendar year the season starts in, so Summer 2024 is Dec 2024 to Feb 2025
-#                     and Wet 2024 is Nov 2024 to Apr 2025.
+#   season label:     the calendar year the season starts in, so (southern) Summer 2024 is Dec 2024 to
+#                     Feb 2025 and Wet 2024 is Nov 2024 to Apr 2025.
+#   seasons:          a preset for either hemisphere or the wet-dry tropics, or the user's own: names and
+#                     the month each starts in (see from_starts).
 #   partial periods:  left out. A water year, season or month is reported only when the record
 #                     covers all of it (as the BoM Hydrologic Reference Stations do).
 
@@ -16,11 +18,13 @@ import pandas as pd
 MONTHS = list(calendar.month_abbr)[1:]
 
 SEASON_SCHEMES = {
-    'Four seasons (Summer = Dec to Feb)': {'Summer': [12, 1, 2], 'Autumn': [3, 4, 5], 'Winter': [6, 7, 8],
-                                           'Spring': [9, 10, 11]},
-    'Wet and dry (Wet = Nov to Apr)': {'Wet': [11, 12, 1, 2, 3, 4], 'Dry': [5, 6, 7, 8, 9, 10]},
+    'Southern Hemisphere (Summer = Dec to Feb)': {'Summer': [12, 1, 2], 'Autumn': [3, 4, 5], 'Winter': [6, 7, 8],
+                                                  'Spring': [9, 10, 11]},
+    'Northern Hemisphere (Winter = Dec to Feb)': {'Winter': [12, 1, 2], 'Spring': [3, 4, 5], 'Summer': [6, 7, 8],
+                                                  'Autumn': [9, 10, 11]},
+    'Wet and dry, southern tropics (Wet = Nov to Apr)': {'Wet': [11, 12, 1, 2, 3, 4], 'Dry': [5, 6, 7, 8, 9, 10]},
 }
-DEFAULT_SCHEME = 'Four seasons (Summer = Dec to Feb)'
+DEFAULT_SCHEME = 'Southern Hemisphere (Summer = Dec to Feb)'
 
 
 def water_year(dates, start_month=9):
@@ -36,8 +40,48 @@ def water_year_day(dates, start_month=9):
     return (d - pd.DatetimeIndex(start)).days.to_numpy() + 1
 
 
+def from_starts(names, start_months):
+    """Seasons from their names and the month each starts in.
+
+    Each season runs from its start month to the month before the next season starts, so the year
+    is always covered once. The order given is the order they are reported in.
+    """
+    names = [str(n).strip() for n in names]
+    starts = [int(m) for m in start_months]
+    if len(names) < 2:
+        raise ValueError('Give at least two seasons.')
+    if len(set(names)) < len(names) or any(not n for n in names):
+        raise ValueError('Give each season a different name.')
+    if len(set(starts)) < len(starts):
+        raise ValueError('Two seasons start in the same month.')
+    if any(m < 1 or m > 12 for m in starts):
+        raise ValueError('Start months run from 1 to 12.')
+    by_start = sorted(starts)
+    out = {}
+    for n, m in zip(names, starts):
+        nxt = by_start[(by_start.index(m) + 1) % len(by_start)]
+        length = (nxt - m) % 12 or 12
+        out[n] = [((m - 1 + i) % 12) + 1 for i in range(length)]
+    return out
+
+
+def resolve(scheme):
+    # a preset name, or a dict of {season name: [months]} as from_starts makes
+    return scheme if isinstance(scheme, dict) else SEASON_SCHEMES[scheme]
+
+
+def span_text(months):
+    # [12, 1, 2] -> 'Dec to Feb'
+    return MONTHS[months[0] - 1] + (f' to {MONTHS[months[-1] - 1]}' if len(months) > 1 else '')
+
+
+def describe(scheme):
+    # 'Summer: Dec to Feb; Autumn: Mar to May ...'
+    return '; '.join(f'{n}: {span_text(ms)}' for n, ms in resolve(scheme).items())
+
+
 def season_labels(dates, scheme=DEFAULT_SCHEME):
-    months = SEASON_SCHEMES[scheme]
+    months = resolve(scheme)
     of_month = {m: name for name, ms in months.items() for m in ms}
     d = pd.DatetimeIndex(dates)
     name = np.array([of_month[m] for m in d.month])
@@ -48,7 +92,7 @@ def season_labels(dates, scheme=DEFAULT_SCHEME):
 
 
 def season_order(scheme=DEFAULT_SCHEME):
-    return list(SEASON_SCHEMES[scheme])
+    return list(resolve(scheme))
 
 
 def add_labels(daily, start_month=9, scheme=DEFAULT_SCHEME):
@@ -74,7 +118,7 @@ def complete_water_years(daily, start_month=9):
 
 
 def complete_seasons(daily, scheme=DEFAULT_SCHEME):
-    months = SEASON_SCHEMES[scheme]
+    months = resolve(scheme)
     first, last = daily['Date'].min(), daily['Date'].max()
     name, year = season_labels(daily['Date'], scheme)
     keep = set()

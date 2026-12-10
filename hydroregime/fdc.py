@@ -8,6 +8,12 @@ from . import periods
 EXCEEDANCE = (1, 5, 10, 20, 30, 50, 70, 80, 90, 95, 99)
 
 
+def qname(p, unit):
+    # Qx is the flow exceeded x% of the time (the hydrology convention), so Q10 is a high flow. Said in
+    # full in every header, because it runs the opposite way to an ordinary percentile
+    return f'Q{p}, exceeded {p}% of the time ({unit})'
+
+
 def curve(q):
     # exceedance (%) against flow, Weibull plotting position
     v = np.sort(np.asarray(q, dtype=float)[np.isfinite(q)])[::-1]
@@ -34,7 +40,7 @@ def exceedance_table(daily, unit, scheme=periods.DEFAULT_SCHEME):
         if len(g):
             rows.append({'Period': periods.MONTHS[m - 1], **{f'Q{p}': exceedance_flow(g['Q'], p) for p in EXCEEDANCE}})
     out = pd.DataFrame(rows)
-    out.columns = ['Period'] + [f'Q{p} ({unit})' for p in EXCEEDANCE]
+    out.columns = ['Period'] + [qname(p, unit) for p in EXCEEDANCE]
     return out
 
 

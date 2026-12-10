@@ -286,12 +286,32 @@ day_start = SB.selectbox('For sub-daily data, a day starts at', [0, 9], format_f
 SB.header('5. Catchment and periods')
 area = SB.number_input('Catchment area (km², optional)', min_value=0.0, value=0.0, step=10.0, key='area',
                        help='Needed for runoff in mm and for the rainfall analyses. Leave at 0 if not known.')
-c1, c2 = SB.columns(2)
-start_month = c1.selectbox('Water year starts in', list(range(1, 13)), index=8,
+start_month = SB.selectbox('Water year starts in', list(range(1, 13)), index=8,
                            format_func=lambda m: periods.MONTHS[m - 1], key='start_month',
                            help='September suits the wet-dry tropics (the year starts in the dry season). The water '
                                 'year is labelled by the year it starts in.')
-scheme = c2.selectbox('Seasons', list(periods.SEASON_SCHEMES), key='scheme')
+OWN = 'My own seasons'
+scheme_choice = SB.selectbox('Seasons', list(periods.SEASON_SCHEMES) + [OWN], key='scheme',
+                             help='Used for the seasonal summaries, the exceedance flows by season and the share of '
+                                  'flow in each season.')
+scheme = scheme_choice
+if scheme_choice == OWN:
+    SB.caption('Name each season and give the month it starts. Each runs to the month before the next one starts, '
+               'so the whole year is covered once. They are reported in the order of this table.')
+    month_names = list(periods.MONTHS)
+    ss.setdefault('own_seasons', pd.DataFrame({'Season': ['Summer', 'Autumn', 'Winter', 'Spring'],
+                                               'Starts in': ['Dec', 'Mar', 'Jun', 'Sep']}))
+    own = SB.data_editor(ss['own_seasons'], num_rows='dynamic', hide_index=True, width='stretch', key='own_ed',
+                         column_config={'Season': st.column_config.TextColumn('Season', required=True),
+                                        'Starts in': st.column_config.SelectboxColumn('Starts in', options=month_names,
+                                                                                      required=True)})
+    own = own.dropna()
+    try:
+        scheme = periods.from_starts(own['Season'], [month_names.index(m) + 1 for m in own['Starts in']])
+    except ValueError as exc:
+        SB.error(f'{exc} Using the Southern Hemisphere seasons until this is fixed.')
+        scheme = periods.DEFAULT_SCHEME
+SB.caption(periods.describe(scheme) + '.')
 
 SB.header('6. Rainfall (optional)')
 rain_src = SB.radio('Daily rainfall (mm)', ['None', 'A column in the flow file', 'A separate file'], key='rain_src',
@@ -501,8 +521,10 @@ with TABS[1]:
     st.subheader('The record')
     table(R['record'])
     st.subheader('Water years')
-    st.caption('Complete water years only. Q10 is the flow exceeded 10% of the time. PercentInterpolated is the share '
-               'of days filled by interpolation.')
+    st.caption(f'Complete water years only. Each water year is labelled by the year it starts in: water year 1990 is '
+               f'{plots.year_label(1990, start_month)} (starting 1 {periods.MONTHS[start_month - 1]} 1990). Q10 is the '
+               'flow exceeded 10% of the time (a high flow), Q90 the flow exceeded 90% of the time (a low flow). '
+               'PercentInterpolated is the share of days filled by interpolation.')
     table(R['annual'])
     ann_v = R['annual'].assign(V=R['annual']['Volume (GL)'] * 1000.0 * vf)
     show(plots.annual_bars(ann_v, 'V', f'Annual volume ({vunit})', log=log_v), 'annual_volume')
@@ -523,7 +545,8 @@ with TABS[1]:
     log_e = st.toggle('Log scale', key='log_env')
     show(plots.envelope(R['envelope'], U, start_month, log_e), 'day_of_year_envelope')
     st.caption('The spread of daily flow on each day of the water year, across all complete water years.')
-    hl = st.selectbox('Highlight a water year', [None] + years, key='cum_hl')
+    hl = st.selectbox('Show a water year in black', [None] + years, key='cum_hl',
+                      format_func=lambda y: '(none)' if y is None else plots.year_label(y, start_month))
     show(plots.cumulative(R['cumulative'], start_month, hl, vunit, 1000.0 * vf, log_v), 'cumulative_volume')
     with st.expander('Timing of annual flow (days by which 25, 50 and 75% of the volume has passed)'):
         table(R['timing'])
@@ -696,6 +719,8 @@ with TABS[5]:
     else:
         st.markdown(f'### Class {cls}: {cname}')
         st.write(kennard.ABOUT[cls])
+        st.caption('The tree was built for Australian rivers and uses calendar months (June, July, August, January), '
+                   'so it only makes sense for Australian records.')
         st.caption(knote)
         st.write('The path through the classification tree (Kennard et al. 2010, Fig. 8):')
         table(path)
@@ -835,23 +860,55 @@ with TABS[9]:
                 ('Unit in the file', in_unit), ('Unit for results', U), ('Negative flows', negatives),
                 ('Gap warning (days)', gap_warn), ('Interpolated days (%)', f'{prep.percent_interpolated:.2f}'),
                 ('Catchment area (km²)', area if area else 'not given'),
-                ('Water year starts', periods.MONTHS[start_month - 1]), ('Seasons', scheme)]
+                ('Water year starts', periods.MONTHS[start_month - 1]), ('Seasons', periods.describe(scheme))]
+    wy_end = (pd.Timestamp(2001, start_month, 1) - pd.Timedelta(days=1))
+    settings += [
+        ('Water year naming', f'Each water year is labelled by the calendar year it STARTS in. Water year 1990 runs '
+                              f'from 1 {periods.MONTHS[start_month - 1]} 1990 to {wy_end.day} '
+                              f'{periods.MONTHS[wy_end.month - 1]} {1990 if start_month == 1 else 1991}. '
+                              'Every WaterYear column in this workbook (and the trend, permanence, flood and low-flow '
+                              'tables) uses this.'),
+        ('Season naming', 'A season is labelled by the calendar year it starts in, so a season that crosses the new '
+                          'year (e.g. December to February) belongs to the year of its first month.'),
+        ('Calendar years', 'The Months sheet uses calendar years and months. The Kennard et al. (2010) metrics use '
+                           'complete calendar years, as in their paper.'),
+        ('Complete periods', 'Water years, seasons and months are reported only when the record covers all of them.'),
+    ]
     settings += [(k_, v_) for k_, v_ in R['settings'].items()]
     settings = pd.DataFrame(settings, columns=['Setting', 'Value'])
     cls = R['kennard']
+    ari = {'ARI (years)': 'Average Recurrence Interval, ARI (years)',
+           'AEP (%)': 'Annual Exceedance Probability, AEP (%)',
+           'Probability of a lower annual minimum (%)': 'Chance in any year of a lower 7-day minimum (%)',
+           'Estimate': f'Estimate ({U})', '5% bound': f'Lower bound of the 90% interval ({U})',
+           '95% bound': f'Upper bound of the 90% interval ({U})'}
+
+    def with_units(t, names):
+        return None if t is None else t.rename(columns=names)
+
     sheets_out = {
         'Record': R['record'], 'Daily': d_out, 'Gaps': prep.gaps, 'Water years': R['annual'], 'Seasons': R['seasonal'],
-        'Months': R['monthly'], 'Day of year envelope': R['envelope'], 'Timing of flow': R['timing'],
+        'Months': R['monthly'], 'Day of year envelope': with_units(R['envelope'], {c: (f'{c[1:]}th percentile ({U})' if c.startswith('P')
+                                                              else f'{c} ({U})')
+                                                          for c in R['envelope'].columns if c != 'DayOfWaterYear'}), 'Timing of flow': R['timing'],
         'Exceedance flows': R['exceedance'], 'FDC shape': R['fdc_signatures'], 'Flow regime metrics': R['metrics'],
-        'Spells per year': R['annual_spells'], 'High spells': R['high_spells'], 'Low spells': R['low_spells'],
-        'No-flow spells': R['no_flow_spells'], 'IHA summary': R['iha_summary'], 'IHA by year': R['iha'],
+        'Spells per year': R['annual_spells'], 'High spells': with_units(R['high_spells'], {'Peak': f'Peak ({U})'}),
+        'Low spells': with_units(R['low_spells'], {'Lowest': f'Lowest ({U})'}),
+        'No-flow spells': with_units(R['no_flow_spells'], {'Lowest': f'Lowest ({U})'}), 'IHA summary': R['iha_summary'], 'IHA by year': R['iha'],
         'MAG7': R['mag7'], 'Permanence by period': R['permanence_periods'],
         'Permanence by year': R['permanence_years'],
         'Kennard class': pd.DataFrame([('Class', cls[0]), ('Name', cls[1]), ('Note', cls[4])], columns=['Item', 'Value']),
-        'Kennard tree path': cls[2], 'Annual maxima': R['ams'], 'Flood frequency': R.get('flood_freq'),
-        'Annual 7-day minima': R['amin'], 'Low flow frequency': R.get('low_freq'),
+        'Kennard tree path': cls[2],
+        'Annual maxima': with_units(R['ams'], {'Annual maximum': f'Annual maximum daily flow ({U})'}),
+        'Flood frequency': with_units(R.get('flood_freq'), ari),
+        'Annual 7-day minima': with_units(R['amin'], {'7-day minimum': f'7-day minimum ({U})'}),
+        'Low flow frequency': with_units(R.get('low_freq'), ari),
         'Annual metrics': R['yearly'], 'Trends': R['trends'],
     }
+    if 'ams_inst' in R:
+        sheets_out['Annual maxima, instantaneous'] = with_units(R['ams_inst'],
+                                                                {'Annual maximum': f'Annual maximum instantaneous flow ({U})'})
+        sheets_out['Flood frequency, instantaneous'] = with_units(R.get('flood_freq_inst'), ari)
     if 'alteration' in R:
         sheets_out['Before and after'] = R['alteration'][0]
     if 'rain_annual' in R:
