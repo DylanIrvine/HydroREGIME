@@ -1,0 +1,38 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "hydroregime"
+dynamic = ["version"]
+description = "Flow regime statistics for river hydrographs: summaries, flow duration, baseflow and recessions, ecological flow metrics, flow permanence, the Kennard et al. (2010) class, floods, low flows and trends"
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [{ name = "Dylan Irvine", email = "dylan.irvine@cdu.edu.au" }]
+keywords = ["hydrology", "streamflow", "flow regime", "environmental flows", "baseflow", "Lyne and Hollick",
+            "Eckhardt", "IHA", "intermittent rivers", "flow duration curve"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Science/Research",
+  "Programming Language :: Python :: 3",
+  "Topic :: Scientific/Engineering :: Hydrology",
+]
+dependencies = [
+  "numpy>=1.26",
+  "pandas>=2.2",
+  "scipy>=1.11",
+  "matplotlib>=3.8",
+  "xlsxwriter>=3.1",
+  "openpyxl>=3.1",
+]
+
+[project.optional-dependencies]
+app = ["streamlit>=1.50", "requests>=2.31", "xlrd>=2.0"]
+test = ["pytest>=8.0"]
+
+[tool.hatch.version]
+path = "hydroregime/__init__.py"
+pattern = "VERSION = '(?P<version>[^']+)'"
+
+[tool.hatch.build.targets.wheel]
+packages = ["hydroregime"]

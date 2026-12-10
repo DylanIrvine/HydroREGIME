@@ -1,0 +1,9 @@
+streamlit>=1.50
+numpy>=1.26
+pandas>=2.2
+scipy>=1.11
+matplotlib>=3.8
+xlsxwriter>=3.1
+openpyxl>=3.1
+xlrd>=2.0
+requests>=2.31
