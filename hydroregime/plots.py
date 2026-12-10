@@ -82,6 +82,33 @@ def _log_ok(v):
     return np.isfinite(v).any() and np.nanmax(v) > 0
 
 
+def _plain(v, _):
+    # tick labels without an offset or a '1e7' above the axis
+    return f'{v:,.6g}'
+
+
+def yaxis(ax, values, log=False):
+    # log if asked (and there is something positive to show), otherwise linear from 0 when the data
+    # never go below 0. Zeros can't be shown on a log axis, so the bottom is set from the positive values
+    v = np.asarray(values, dtype=float)
+    v = v[np.isfinite(v)]
+    if log and _log_ok(v):
+        ax.set_yscale('log')
+        pos = v[v > 0]
+        lo, hi = max(pos.min() * 0.8, pos.max() * 1e-6), pos.max() * 1.25
+        ax.set_ylim(lo, hi)
+        # plain numbers on the ticks; over less than two decades the minor ticks get labels too
+        ax.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(_plain))
+        if hi / lo < 100:
+            ax.yaxis.set_minor_formatter(matplotlib.ticker.FuncFormatter(_plain))
+        else:
+            ax.yaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
+        return
+    ax.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(_plain))
+    if v.size and v.min() >= 0:
+        ax.set_ylim(bottom=0)
+
+
 # %% data
 def hydrograph(daily, unit, log=False, subdaily=None, title=None):
     fig, ax = _fig(16, 6.5)
@@ -96,11 +123,7 @@ def hydrograph(daily, unit, log=False, subdaily=None, title=None):
         # widen by a day each side so single interpolated days show as a segment
         show = (d['Interpolated'] > 0) | (d['Interpolated'].shift(1) > 0) | (d['Interpolated'].shift(-1) > 0)
         ax.plot(d['Date'], d['Q'].where(show), color=INTERP, lw=1.2, label='Interpolated')
-    if log and _log_ok(d['Q']):
-        ax.set_yscale('log')
-        pos = d['Q'][d['Q'] > 0]
-        if len(pos):
-            ax.set_ylim(bottom=max(pos.min() * 0.5, pos.max() * 1e-5))
+    yaxis(ax, (subdaily if subdaily is not None else d)['Q'], log)
     ax.set_ylabel(f'Flow ({unit})')
     ax.legend(loc='upper right', ncol=2)
     if title:
@@ -130,7 +153,7 @@ def availability(daily, start_month=9):
 
 
 # %% summaries
-def annual_bars(ann, column, ylabel, colour=BLUE, mean_line=True):
+def annual_bars(ann, column, ylabel, colour=BLUE, mean_line=True, log=False):
     fig, ax = _fig(16, 6.5)
     ax.bar(ann['WaterYear'], ann[column], color=colour, width=0.8)
     if 'PercentInterpolated' in ann and (ann['PercentInterpolated'] > 0).any():
@@ -140,6 +163,7 @@ def annual_bars(ann, column, ylabel, colour=BLUE, mean_line=True):
                    label='10% or more interpolated')
     if mean_line:
         ax.axhline(ann[column].mean(), color='0.3', lw=0.8, ls='--', label='Mean')
+    yaxis(ax, ann[column], log)
     ax.set_xlabel('Water year')
     ax.set_ylabel(ylabel)
     ax.legend(loc='upper right')
@@ -155,8 +179,13 @@ def boxes(table, by, value, order, ylabel, log=False):
     for b in bp['boxes']:
         b.set_facecolor(BLUE)
         b.set_alpha(0.6)
-    if log and _log_ok(table[value]):
-        ax.set_yscale('symlog', linthresh=max(table[value][table[value] > 0].min(), 1e-6) if (table[value] > 0).any() else 1)
+    v = table[value].to_numpy(dtype=float)
+    if log and _log_ok(v) and (v <= 0).any():
+        # zeros (dry months) can't go on a log axis: linear below the smallest flow, log above it
+        ax.set_yscale('symlog', linthresh=float(v[v > 0].min()))
+        ax.set_ylim(bottom=0)
+    else:
+        yaxis(ax, v, log)
     ax.set_ylabel(ylabel)
     return fig
 
@@ -169,25 +198,26 @@ def envelope(env, unit, start_month=9, log=False):
     ax.plot(x, env['P50'], color='black', lw=1.0, label='Median')
     ax.plot(x, env['Mean'], color=TANGELO, lw=0.8, ls='--', label='Mean')
     _month_axis(ax, start_month)
-    if log and _log_ok(env['P95']):
-        ax.set_yscale('log')
+    yaxis(ax, env[['P5', 'P95', 'Mean']].to_numpy().ravel(), log)
     ax.set_ylabel(f'Flow ({unit})')
     ax.legend(loc='upper right')
     return fig
 
 
-def cumulative(cum, start_month=9, highlight=None):
+def cumulative(cum, start_month=9, highlight=None, volume='GL', factor=1.0, log=False):
     fig, ax = _fig(16, 7)
     cum = cum[cum['Day'] <= 365]        # leave out the 366th day of leap years
+    cum = cum.assign(V=cum['Cumulative (GL)'] * factor)
     for y, g in cum.groupby('WaterYear'):
-        ax.plot(g['Day'], g['Cumulative (GL)'], color='0.65', lw=0.6)
-    med = cum.groupby('Day')['Cumulative (GL)'].median()
+        ax.plot(g['Day'], g['V'], color='0.65', lw=0.6)
+    med = cum.groupby('Day')['V'].median()
     ax.plot(med.index, med.to_numpy(), color='black', lw=1.4, label='Median')
     if highlight is not None and highlight in set(cum['WaterYear']):
         g = cum[cum['WaterYear'] == highlight]
-        ax.plot(g['Day'], g['Cumulative (GL)'], color=CARMINE, lw=1.4, label=str(highlight))
+        ax.plot(g['Day'], g['V'], color=CARMINE, lw=1.4, label=str(highlight))
     _month_axis(ax, start_month)
-    ax.set_ylabel('Cumulative volume (GL)')
+    yaxis(ax, cum['V'], log)
+    ax.set_ylabel(f'Cumulative volume ({volume})')
     ax.legend(loc='upper left')
     return fig
 
@@ -199,8 +229,7 @@ def fdc(curves, unit, log=True):
     colours = [BLUE, CARMINE, GREEN, SCAMPI, TANGELO]
     for (label, c), col in zip(curves.items(), colours):
         ax.plot(c['Exceedance (%)'], c['Flow'], color=col, lw=1.2, label=label)
-    if log and any(_log_ok(c['Flow']) for c in curves.values()):
-        ax.set_yscale('log')
+    yaxis(ax, np.concatenate([c['Flow'].to_numpy() for c in curves.values()]), log)
     ax.set_xlim(0, 100)
     ax.set_xlabel('Time flow is equalled or exceeded (%)')
     ax.set_ylabel(f'Flow ({unit})')
@@ -210,7 +239,7 @@ def fdc(curves, unit, log=True):
 
 
 # %% baseflow
-def baseflow_plot(daily, unit, lh=None, eck=None, start=None, end=None, log=False):
+def baseflow_plot(daily, unit, lh=None, eck=None, start=None, end=None, log=False, lh_label=None, eck_label=None):
     d = daily.copy()
     if lh is not None:
         d['LH'] = lh
@@ -222,13 +251,12 @@ def baseflow_plot(daily, unit, lh=None, eck=None, start=None, end=None, log=Fals
     ax.plot(d['Date'], d['Q'], color=FLOW, lw=0.8, label='Flow')
     if lh is not None:
         ax.fill_between(d['Date'], 0, d['LH'], color=LH, alpha=0.25, lw=0)
-        ax.plot(d['Date'], d['LH'], color=LH, lw=1.0, label='Baseflow, Lyne and Hollick')
+        ax.plot(d['Date'], d['LH'], color=LH, lw=1.0, label=lh_label or 'Baseflow, Lyne and Hollick')
     if eck is not None:
-        ax.plot(d['Date'], d['Eck'], color=ECK, lw=1.0, ls='--', label='Baseflow, Eckhardt')
-    if log and _log_ok(d['Q']):
-        ax.set_yscale('log')
+        ax.plot(d['Date'], d['Eck'], color=ECK, lw=1.0, ls='--', label=eck_label or 'Baseflow, Eckhardt')
+    yaxis(ax, d['Q'], log)
     ax.set_ylabel(f'Flow ({unit})')
-    ax.legend(loc='upper right')
+    ax.legend(loc='upper left', fontsize=6.5)
     return fig
 
 
@@ -301,6 +329,7 @@ def spells_per_year(table, cols, labels, ylabel='Spells per year'):
     w = 0.8 / len(cols)
     for i, (c, lab, colr) in enumerate(zip(cols, labels, [BLUE, TANGELO, CARMINE])):
         ax.bar(table['WaterYear'] - 0.4 + w * (i + 0.5), table[c], width=w, color=colr, label=lab)
+    yaxis(ax, table[cols].to_numpy().ravel())
     ax.set_xlabel('Water year')
     ax.set_ylabel(ylabel)
     ax.legend(loc='upper left', ncol=3)
@@ -308,13 +337,16 @@ def spells_per_year(table, cols, labels, ylabel='Spells per year'):
 
 
 # %% extremes
-def frequency_plot(points, fitted, unit, dist, low=False, label='Annual maximum'):
+def frequency_plot(points, fitted, unit, dist, low=False, label='Annual maximum', factor=1.0, log=False):
     fig, ax = _fig(14, 8)
-    ax.semilogx(points['ARI (years)'], points['Value'], 'o', color=BLUE, ms=3.5, label=label)
+    ax.semilogx(points['ARI (years)'], points['Value'] * factor, 'o', color=BLUE, ms=3.5, label=label)
+    allv = [points['Value'].to_numpy() * factor]
     if fitted is not None and len(fitted):
-        ax.semilogx(fitted['ARI (years)'], fitted['Estimate'], color='black', lw=1.2, label=f'{dist} (L-moments)')
-        ax.fill_between(fitted['ARI (years)'], fitted['5% bound'], fitted['95% bound'], color='0.6', alpha=0.3, lw=0,
-                        label='90% bootstrap interval')
+        ax.semilogx(fitted['ARI (years)'], fitted['Estimate'] * factor, color='black', lw=1.2, label=f'{dist} (L-moments)')
+        ax.fill_between(fitted['ARI (years)'], fitted['5% bound'] * factor, fitted['95% bound'] * factor, color='0.6',
+                        alpha=0.3, lw=0, label='90% bootstrap interval')
+        allv.append(fitted[['Estimate', '5% bound', '95% bound']].to_numpy().ravel() * factor)
+    yaxis(ax, np.concatenate(allv), log)
     ax.set_xlabel('Average recurrence interval (years)' + (' of a lower minimum' if low else ''))
     ax.set_ylabel(f'Flow ({unit})')
     ax.xaxis.set_major_formatter(matplotlib.ticker.ScalarFormatter())
@@ -323,7 +355,7 @@ def frequency_plot(points, fitted, unit, dist, low=False, label='Annual maximum'
 
 
 # %% trends and change
-def annual_trend(yearly, column, sen=None, split_year=None, change_year=None):
+def annual_trend(yearly, column, sen=None, split_year=None, change_year=None, log=False):
     fig, ax = _fig(16, 6.5)
     v = pd.to_numeric(yearly[column], errors='coerce')
     ax.plot(yearly['WaterYear'], v, 'o-', color=BLUE, ms=3, lw=0.8)
@@ -335,6 +367,7 @@ def annual_trend(yearly, column, sen=None, split_year=None, change_year=None):
         ax.axvline(split_year - 0.5, color='black', ls='--', lw=0.9, label=f'Split at {split_year}')
     if change_year is not None and change_year != split_year:
         ax.axvline(change_year - 0.5, color=GREEN, ls=':', lw=1.2, label=f'Pettitt change point {change_year}')
+    yaxis(ax, v, log)
     ax.set_xlabel('Water year')
     ax.set_ylabel(column)
     ax.legend(loc='upper left')
@@ -366,6 +399,8 @@ def rain_runoff(ra):
     for _, r in ra.iterrows():
         ax.annotate(str(int(r['WaterYear'])), (r['Rainfall (mm)'], r['Runoff (mm)']), fontsize=5.5, color='0.4',
                     xytext=(2, 2), textcoords='offset points')
+    ax.set_xlim(left=0)
+    ax.set_ylim(bottom=0)
     ax.set_xlabel('Rainfall (mm)')
     ax.set_ylabel('Runoff (mm)')
     return fig

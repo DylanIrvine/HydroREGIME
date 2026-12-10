@@ -2,7 +2,7 @@
 
 Flow regime statistics for a river hydrograph: the hydrological and ecological statistics, in one place.
 
-Current version: 0.1.0
+Current version: 0.1.1
 
 A Streamlit app and Python package that takes a flow record from any spreadsheet and gives water year,
 seasonal and monthly summaries in the style of the Bureau of Meteorology's Hydrologic Reference Stations,
@@ -48,7 +48,9 @@ Main window tabs:
   picture of the record.
 - **Summary.** The record, water years (volume, mean, median, minimum, maximum, Q10, Q50, Q90, no-flow
   days, runoff, BFI), seasonal and monthly volumes, the day-of-year percentile envelope, cumulative volume
-  through each water year, and the days by which 25, 50 and 75% of each year's flow has passed.
+  through each water year, and the days by which 25, 50 and 75% of each year's flow has passed. Volumes
+  can be shown in ML, GL, km³ or m³, on linear or log axes (dry months sit on a short linear stretch at the
+  bottom of a log axis, since zero can't go on one).
 - **Flow duration.** The curve (before and after a date, if one is set), exceedance flows for the record,
   each season and each month, and the shape of the curve (mid-segment slope, share of volume in the top 2%
   and bottom 30% of days, Q90/Q50, Q10/Q90, time flowing).
@@ -64,11 +66,14 @@ Main window tabs:
   perennial, intermittent or ephemeral with user-set limits, and the Kennard et al. (2010) class with the
   path taken through their classification tree.
 - **Floods and low flows.** Annual maxima (daily, and instantaneous for sub-daily data) and annual 7-day
-  minima, fitted with GEV, Gumbel or LP3 by L-moments, with bootstrap 90% intervals.
+  minima, fitted with GEV, Gumbel or LP3 by L-moments, with bootstrap 90% intervals, in any volume per time
+  unit (for example m³/s or ML/d).
 - **Trends and change.** Mann-Kendall and Sen slope (optional pre-whitening) and the Pettitt change point
   for about 60 annual metrics, and a before and after comparison with the Range of Variability Approach.
 - **Rainfall.** Runoff coefficient, elasticity of flow to rainfall, and the lag between the rain and flow
   seasons.
+- **Figures.** Every flow plot can have a log y axis; linear axes start at 0. The baseflow plot shows the
+  fitted alpha (and how it was set), Eckhardt's a and BFImax, and the whole-record BFI of each filter.
 - **Downloads.** A workbook with the settings, the cleaned daily record with baseflow and every table, each
   figure as a PNG (300 or 600 dpi), or everything as a zip.
 

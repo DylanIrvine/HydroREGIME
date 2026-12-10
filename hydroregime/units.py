@@ -34,3 +34,29 @@ def to_mld(q, unit):
 def mld_to_mm(q_mld, area_km2):
     # 1 ML spread over 1 km2 is 1 mm
     return np.asarray(q_mld, dtype=float) / float(area_km2)
+
+
+# %% building a flow unit from a volume and a time, for the figures
+VOLUME = {'L': 1.0e-3, 'kL': 1.0, 'm³': 1.0, 'ML': 1.0e3, 'GL': 1.0e6, 'km³': 1.0e9, 'ft³': 0.028316846592,
+          'US gal': 0.003785411784, 'acre-ft': 1233.48183754752}       # m³ in one
+TIME = {'s': 1.0, 'min': 60.0, 'h': 3600.0, 'd': 86400.0, 'yr': 365.25 * 86400.0}   # seconds in one
+VOLUME_TOTALS = ['ML', 'GL', 'km³', 'm³']                                 # for volumes in the summaries
+
+
+def split(unit):
+    # 'ML/d' -> ('ML', 'd'), as near as the unit allows
+    named = {'ft³/s (cfs)': ('ft³', 's'), 'US Mgal/d': ('ML', 'd')}
+    if unit in named:
+        return named[unit]
+    v, t = unit.split('/')
+    return v, t
+
+
+def to_rate(q, from_unit, volume, time):
+    # flow in from_unit (a key of FLOW) to volume per time (keys of VOLUME and TIME)
+    return np.asarray(q, dtype=float) * FLOW[from_unit] / (VOLUME[volume] / TIME[time])
+
+
+def ml_to(v, volume):
+    # a volume in ML to another volume unit
+    return np.asarray(v, dtype=float) * VOLUME['ML'] / VOLUME[volume]

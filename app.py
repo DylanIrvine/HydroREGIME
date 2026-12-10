@@ -411,6 +411,14 @@ def show(fig, name):
 
 # %% tabs
 
+# the tabs wrap onto a second line instead of hiding behind a scroll arrow (the selectors cover the
+# older baseweb tabs and the newer ones)
+st.markdown('<style>'
+            '[data-testid="stTabs"] [role="tablist"], .stTabs [data-baseweb="tab-list"] '
+            '{flex-wrap: wrap !important; overflow: visible !important; row-gap: 0.2rem;}'
+            '[data-testid="stTabs"] [role="tablist"] > button, .stTabs [data-baseweb="tab-list"] > button '
+            '{display: none !important;}'
+            '</style>', unsafe_allow_html=True)
 TABS = st.tabs(['Data check', 'Summary', 'Flow duration', 'Baseflow', 'Flow regime', 'Permanence and class',
                 'Floods and low flows', 'Trends and change', 'Rainfall', 'Downloads'])
 
@@ -485,20 +493,28 @@ nb = len(years)
 
 # %% summary
 with TABS[1]:
+    c1, c2 = st.columns(2)
+    vunit = c1.selectbox('Volume unit for the plots', units.VOLUME_TOTALS, index=1, key='vol_unit')
+    log_v = c2.toggle('Log scale for the volume plots', key='log_vol',
+                      help='Months or seasons with no flow sit on a linear stretch at the bottom of the axis.')
+    vf = float(units.ml_to(1.0, vunit))        # ML to the chosen unit
     st.subheader('The record')
     table(R['record'])
     st.subheader('Water years')
     st.caption('Complete water years only. Q10 is the flow exceeded 10% of the time. PercentInterpolated is the share '
                'of days filled by interpolation.')
     table(R['annual'])
-    show(plots.annual_bars(R['annual'], 'Volume (GL)', 'Annual volume (GL)'), 'annual_volume')
+    ann_v = R['annual'].assign(V=R['annual']['Volume (GL)'] * 1000.0 * vf)
+    show(plots.annual_bars(ann_v, 'V', f'Annual volume ({vunit})', log=log_v), 'annual_volume')
     st.subheader('Seasons and months')
     order = periods.season_order(scheme)
     if len(R['seasonal']):
-        show(plots.boxes(R['seasonal'], 'Season', 'Volume (ML)', order, 'Seasonal volume (ML)'), 'seasonal_volume')
+        show(plots.boxes(R['seasonal'].assign(V=R['seasonal']['Volume (ML)'] * vf), 'Season', 'V', order,
+                         f'Seasonal volume ({vunit})', log=log_v), 'seasonal_volume')
     if len(R['monthly']):
         wy_months = [periods.MONTHS[(start_month - 1 + i) % 12] for i in range(12)]
-        show(plots.boxes(R['monthly'], 'MonthName', 'Volume (ML)', wy_months, 'Monthly volume (ML)'), 'monthly_volume')
+        show(plots.boxes(R['monthly'].assign(V=R['monthly']['Volume (ML)'] * vf), 'MonthName', 'V', wy_months,
+                         f'Monthly volume ({vunit})', log=log_v), 'monthly_volume')
     with st.expander('Seasonal table'):
         table(R['seasonal'])
     with st.expander('Monthly table'):
@@ -508,7 +524,7 @@ with TABS[1]:
     show(plots.envelope(R['envelope'], U, start_month, log_e), 'day_of_year_envelope')
     st.caption('The spread of daily flow on each day of the water year, across all complete water years.')
     hl = st.selectbox('Highlight a water year', [None] + years, key='cum_hl')
-    show(plots.cumulative(R['cumulative'], start_month, hl), 'cumulative_volume')
+    show(plots.cumulative(R['cumulative'], start_month, hl, vunit, 1000.0 * vf, log_v), 'cumulative_volume')
     with st.expander('Timing of annual flow (days by which 25, 50 and 75% of the volume has passed)'):
         table(R['timing'])
 
@@ -518,7 +534,8 @@ with TABS[2]:
     if S.split_year is not None:
         curves = {f'Before {S.split_year}': fdc.curve(daily.loc[periods.water_year(daily['Date'], start_month) < S.split_year, 'Q']),
                   f'{S.split_year} on': fdc.curve(daily.loc[periods.water_year(daily['Date'], start_month) >= S.split_year, 'Q'])}
-    show(plots.fdc(curves, U), 'flow_duration_curve')
+    log_f = st.toggle('Log scale', value=True, key='log_fdc')
+    show(plots.fdc(curves, U, log_f), 'flow_duration_curve')
     if S.split_year is not None:
         st.caption('Split at the date set in the Trends and change tab.')
     st.subheader('Exceedance flows')
@@ -584,8 +601,16 @@ with TABS[3]:
     s0 = pd.Timestamp(year=int(wy[0]), month=start_month, day=1)
     s1 = pd.Timestamp(year=int(wy[1]) + 1, month=start_month, day=1) - pd.Timedelta(days=1)
     log_b = st.toggle('Log scale', key='log_bf')
+    how = ('from the recessions' if ss['lh_mode'] == 'From the recessions' and not bf.get('lh_alpha_fallback')
+           else 'set by hand' if ss['lh_mode'] == 'Set by hand' else 'default')
+    lh_lab = f"Lyne and Hollick: α = {bf['lh']['alpha']:.4f} ({how}), BFI {bf['lh']['bfi']:.3f}"
+    eck_lab = None
+    if 'eck' in bf:
+        eck_lab = (f"Eckhardt: a = {bf['eck']['a']:.4f}, BFImax = {bf['eck']['bfimax']:.3f}, "
+                   f"BFI {bf['eck']['bfi']:.3f}")
     show(plots.baseflow_plot(daily, U, bf['lh']['baseflow'], bf['eck']['baseflow'] if 'eck' in bf else None, s0, s1,
-                             log_b), 'baseflow')
+                             log_b, lh_lab, eck_lab), 'baseflow')
+    st.caption('BFI in the legend is for the whole record, not just the years plotted.')
     bfi_cols = [c for c in R['annual'].columns if c.startswith('BFI')]
     if bfi_cols:
         show(plots.annual_bars(R['annual'], bfi_cols[0], f'Annual {bfi_cols[0]}', colour=plots.LH), 'annual_bfi')
@@ -691,36 +716,54 @@ with TABS[6]:
     c1, c2 = st.columns(2)
     c1.selectbox('Distribution for floods', list(extremes.DISTRIBUTIONS), key='flood_dist')
     c2.selectbox('Distribution for low flows', list(extremes.DISTRIBUTIONS), key='low_dist')
+    v0, t0 = units.split(U)
+    vols, times = list(units.VOLUME), list(units.TIME)
+    c1, c2, c3 = st.columns(3)
+    fvol = c1.selectbox('Flow unit: volume', vols, index=vols.index(v0) if v0 in vols else 3, key='fq_vol')
+    ftime = c2.selectbox('per', times, index=times.index(t0) if t0 in times else 3, key='fq_time')
+    log_q = c3.toggle('Log scale', key='log_fq')
+    FU = f'{fvol}/{ftime}'
+    ff = float(units.to_rate(1.0, U, fvol, ftime))     # analysis unit to the chosen one
+
+    def in_fu(t, cols):
+        out = t.copy()
+        for c in cols:
+            if c in out:
+                out[c] = out[c] * ff
+        return out.rename(columns={c: f'{c} ({FU})' for c in cols if c in out})
+
     st.caption('Indicative only. Fitted by L-moments with a bootstrap 90% interval; not a substitute for a flood '
                'frequency analysis to Australian Rainfall and Runoff.')
     st.subheader('Floods')
     if 'flood_freq' in R:
-        show(plots.frequency_plot(extremes.plotting_positions(R['ams']['Annual maximum']), R['flood_freq'], U,
-                                  S.flood_dist, label='Annual maximum daily flow'), 'flood_frequency')
-        table(R['flood_freq'])
+        show(plots.frequency_plot(extremes.plotting_positions(R['ams']['Annual maximum']), R['flood_freq'], FU,
+                                  S.flood_dist, label='Annual maximum daily flow', factor=ff, log=log_q), 'flood_frequency')
+        table(in_fu(R['flood_freq'], ['Estimate', '5% bound', '95% bound']))
         if 'flood_freq_inst' in R:
             st.markdown('**From the instantaneous (sub-daily) peaks**')
             show(plots.frequency_plot(extremes.plotting_positions(R['ams_inst']['Annual maximum']), R['flood_freq_inst'],
-                                      U, S.flood_dist, label='Annual maximum instantaneous flow'), 'flood_frequency_instantaneous')
-            table(R['flood_freq_inst'])
+                                      FU, S.flood_dist, label='Annual maximum instantaneous flow', factor=ff, log=log_q),
+                 'flood_frequency_instantaneous')
+            table(in_fu(R['flood_freq_inst'], ['Estimate', '5% bound', '95% bound']))
         else:
             st.caption('From daily means. Instantaneous peaks are higher, often by a lot in small or flashy catchments.')
     else:
         st.info('At least 10 complete water years are needed for a frequency analysis.')
     with st.expander('Annual maxima'):
-        table(R['ams'])
+        table(in_fu(R['ams'], ['Annual maximum']))
     st.subheader('Low flows (annual minimum 7-day mean)')
     if 'low_freq' in R and np.isfinite(R['low_freq']['Estimate']).any():
-        show(plots.frequency_plot(extremes.plotting_positions(R['amin']['7-day minimum'], low=True), R['low_freq'], U,
-                                  S.low_dist, low=True, label='Annual 7-day minimum'), 'low_flow_frequency')
-        table(R['low_freq'])
+        show(plots.frequency_plot(extremes.plotting_positions(R['amin']['7-day minimum'], low=True), R['low_freq'], FU,
+                                  S.low_dist, low=True, label='Annual 7-day minimum', factor=ff, log=log_q),
+             'low_flow_frequency')
+        table(in_fu(R['low_freq'], ['Estimate', '5% bound', '95% bound']))
     elif len(R['amin']) and (R['amin']['7-day minimum'] <= 0).mean() > 0.5:
         st.info('Most years have a 7-day minimum of zero, so a low-flow frequency curve says little: the river stops '
                 'flowing in most years. See the Permanence tab.')
     else:
         st.info('At least 10 complete water years with flow are needed.')
     with st.expander('Annual minima'):
-        table(R['amin'])
+        table(in_fu(R['amin'], ['7-day minimum']))
 
 # %% trends and change
 with TABS[7]:
@@ -733,10 +776,12 @@ with TABS[7]:
     if nb < 8:
         st.info('At least 8 complete water years are needed for the trend tests.')
     table(R['trends'])
-    pick = st.selectbox('Plot', [c for c in ym.columns if c != 'WaterYear'], key='trend_pick')
+    c1, c2 = st.columns([3, 1])
+    pick = c1.selectbox('Plot', [c for c in ym.columns if c != 'WaterYear'], key='trend_pick')
+    log_t = c2.toggle('Log scale', key='log_trend')
     tr = R['trends'].set_index('Series')
     show(plots.annual_trend(ym, pick, tr.loc[pick, 'Sen slope per year'] if pick in tr.index else None,
-                            S.split_year, tr.loc[pick, 'Pettitt change year'] if pick in tr.index else None), 'annual_trend')
+                            S.split_year, tr.loc[pick, 'Pettitt change year'] if pick in tr.index else None, log_t), 'annual_trend')
 
     st.subheader('Before and after a date')
     st.toggle('Compare the metrics before and after a water year', key='split_on',
