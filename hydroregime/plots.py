@@ -4,14 +4,13 @@ import logging
 from pathlib import Path
 
 import matplotlib
-matplotlib.use('Agg')
-import matplotlib.dates as mdates
 import matplotlib.image as mimage
-import matplotlib.pyplot as plt
 import matplotlib.transforms as mtransforms
 import numpy as np
 import pandas as pd
 from matplotlib import font_manager
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.figure import Figure
 from matplotlib.offsetbox import AnnotationBbox, HPacker, OffsetImage, TextArea
 
 from . import periods
@@ -30,7 +29,7 @@ CLASS_COLOURS = {'Perennial': BLUE, 'Intermittent': GOLD, 'Ephemeral': CARMINE}
 _have = {f.name for f in font_manager.fontManager.ttflist}
 FONT = next((f for f in ['Arial', 'Liberation Sans'] if f in _have), 'DejaVu Sans')
 logging.getLogger('matplotlib.font_manager').setLevel(logging.ERROR)
-plt.rcParams.update({
+matplotlib.rcParams.update({
     'font.family': 'sans-serif', 'font.sans-serif': [FONT], 'font.size': 8, 'axes.labelsize': 8,
     'axes.titlesize': 8, 'xtick.labelsize': 8, 'ytick.labelsize': 8, 'legend.fontsize': 7,
     'legend.frameon': False, 'axes.linewidth': 0.6, 'axes.spines.top': False, 'axes.spines.right': False,
@@ -55,6 +54,8 @@ def add_badge(fig, x, y, transform):
 
 def add_watermark(fig):
     # the badge bottom right, in a strip below the plot so it can be cropped off
+    if not isinstance(fig.canvas, FigureCanvasAgg):
+        FigureCanvasAgg(fig)
     fig.canvas.draw()
     box = fig.get_tightbbox(fig.canvas.get_renderer())
     width, height = fig.get_size_inches()
@@ -63,7 +64,12 @@ def add_watermark(fig):
 
 
 def _fig(w=16.0, h=7.0, ncols=1, nrows=1, **kw):
-    fig, ax = plt.subplots(nrows, ncols, figsize=(w * CM, h * CM), constrained_layout=True, **kw)
+    # figures are built without pyplot, each with its own Agg canvas. pyplot keeps one backend for the
+    # whole server process, and if anything changes it (another session, an environment setting) a
+    # pyplot figure can end up with a canvas that can't be measured or drawn here. These can't.
+    fig = Figure(figsize=(w * CM, h * CM), layout='constrained')
+    FigureCanvasAgg(fig)
+    ax = fig.subplots(nrows, ncols, **kw)
     return fig, ax
 
 

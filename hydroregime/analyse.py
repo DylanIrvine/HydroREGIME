@@ -6,7 +6,7 @@ from dataclasses import asdict, dataclass
 import numpy as np
 import pandas as pd
 
-from . import alteration, baseflow, extremes, fdc, kennard, periods, permanence, rainfall, regime, summaries, trends, units
+from . import alteration, baseflow, extremes, fdc, kennard, periods, permanence, rainfall, regime, summaries, trends
 
 
 @dataclass

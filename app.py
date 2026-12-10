@@ -7,7 +7,6 @@ import datetime as dt
 import io
 import zipfile
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -184,7 +183,13 @@ SB.caption('Load the record and check the dates here; this is done once. The ana
 
 SB.header('1. Flow record')
 up = SB.file_uploader('Spreadsheet or text file (CSV, TXT, XLSX, XLS)', type=['csv', 'txt', 'xlsx', 'xlsm', 'xls', 'ods'])
-use_example = SB.toggle('Use the example record instead', value=up is None, key='use_example',
+# a new upload switches the example off (otherwise the toggle, on by default, would keep the example in use)
+up_id = None if up is None else (up.name, up.size)
+if up_id is not None and ss.get('last_upload') != up_id:
+    ss['use_example'] = False
+ss['last_upload'] = up_id
+ss.setdefault('use_example', True)
+use_example = SB.toggle('Use the example record instead', key='use_example',
                         help='Thirty years of made-up daily flow for a seasonal tropical river, with dates written '
                              'day first and a few gaps.')
 if up is not None and not use_example:
@@ -274,7 +279,9 @@ else:
 SB.header('4. Units and gaps')
 unit_list = list(units.FLOW)
 c1, c2 = SB.columns(2)
-in_unit = c1.selectbox('Unit in the file', unit_list, index=0, key='in_unit')
+g_unit = inputs.guess_unit(flow_col)
+in_unit = c1.selectbox('Unit in the file', unit_list, index=unit_list.index(g_unit), key=f'in_unit_{name}_{flow_col}',
+                       help='Guessed from the column name where it says (e.g. "Discharge (m3/s)"); check it.')
 out_unit = c2.selectbox('Unit for results', unit_list, index=0, key='out_unit',
                         help='Every flow in the tables and figures is given in this unit. Volumes are in ML and GL.')
 c1, c2 = SB.columns(2)
@@ -423,7 +430,6 @@ def show(fig, name):
     buffer = io.BytesIO()
     fig.savefig(buffer, format='png', dpi=FIGURE_DPI, bbox_inches='tight')
     st.pyplot(fig)
-    plt.close(fig)
     FIGURES[name] = buffer.getvalue()
     st.download_button(f'Download PNG ({FIGURE_DPI} dpi)', FIGURES[name], file_name=f'{name}.png', mime='image/png',
                        on_click='ignore', key=f'dl_{name}')

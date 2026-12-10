@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use HydroREGIME, please cite it as below."
 title: "HydroREGIME: flow regime statistics for river hydrographs"
-version: 0.1.3
+version: 0.1.4
 date-released: 2026-12-10
 authors:
   - family-names: Irvine

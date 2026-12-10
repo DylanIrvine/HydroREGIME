@@ -272,3 +272,32 @@ def test_water_years_are_named_by_their_start_year():
     d1 = daily_frame(np.ones(2 * 365), start='1990-01-01')
     assert summaries.annual(d1, 'ML/d', 1)['WaterYear'].tolist() == [1990, 1991]
     assert plots.year_label(1990, 9) == '1990-1991' and plots.year_label(1990, 1) == '1990'
+
+
+def test_unit_from_the_column_name():
+    g = inputs.guess_unit
+    assert [g('Discharge (m3/s)'), g('Flow L/s'), g('Q (ML/h)'), g('Flow (ML/day)'), g('Value')] == \
+        ['m³/s', 'L/s', 'ML/h', 'ML/d', 'ML/d']
+
+
+# %% figures on a server where pyplot hands out a bare FigureCanvasBase (Streamlit Cloud, Python 3.14,
+# December 2026: "'FigureCanvasBase' object has no attribute 'get_renderer'")
+def test_watermark_on_a_bare_canvas():
+    import io
+    from matplotlib.backend_bases import FigureCanvasBase
+    from hydroregime import plots
+    fig, ax = plots._fig()
+    ax.plot([0, 1], [0, 1])
+    FigureCanvasBase(fig)                      # what the server's figures had
+    assert not hasattr(fig.canvas, 'get_renderer')
+    plots.add_watermark(fig)                   # failed here before the fix
+    fig.savefig(io.BytesIO(), format='png')
+
+
+def test_figures_never_come_from_pyplot():
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from hydroregime import plots
+    fig, _ = plots._fig()
+    assert isinstance(fig.canvas, FigureCanvasAgg)
+    src = open(plots.__file__).read()
+    assert 'pyplot' not in src.replace('# ', '').split('import')[0] and 'import matplotlib.pyplot' not in src

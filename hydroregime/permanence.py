@@ -10,7 +10,6 @@
 # a block of years is classed on its mean number of no-flow days per year. The share of single
 # years in each class is given alongside, because a mean can hide a decade of mixed years.
 
-import numpy as np
 import pandas as pd
 
 from . import periods, regime

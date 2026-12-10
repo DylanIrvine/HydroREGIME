@@ -24,7 +24,6 @@
 
 # %%
 import numpy as np
-import pandas as pd
 
 # %% defaults
 DEFAULT_ALPHA = 0.925

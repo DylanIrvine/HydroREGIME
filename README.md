@@ -2,7 +2,7 @@
 
 Flow regime statistics for a river hydrograph: the hydrological and ecological statistics, in one place.
 
-Current version: 0.1.3
+Current version: 0.1.4
 
 A Streamlit app and Python package that takes a flow record from any spreadsheet and gives water year,
 seasonal and monthly summaries in the style of the Bureau of Meteorology's Hydrologic Reference Stations,
@@ -25,14 +25,15 @@ Sidebar:
 
 1. **Flow record.** CSV, TXT, XLSX, XLS or ODS. The delimiter of a text file is worked out, and lines
    starting with `#` are skipped. Choose the sheet, rows to skip above the column names, and whether there
-   is a header row. An example record (31 years of made-up flow for a seasonal tropical river) is built in.
+   is a header row. Uploading a file switches the example off. An example record (31 years of made-up flow for a seasonal tropical river) is built in.
 2. **Columns.** The date column, an optional separate time column (joined to the date), and the flow.
 3. **Dates.** Day first, month first, a format you type, or Excel serial numbers. The app guesses day or
    month first from the values. **Build the dates from a start and a time step** makes a clean set of dates,
    one per row, from the first date, the first time and the step (seconds, minutes, hours or days), and
    compares them with the file row by row: a run of differences that starts at one row means a missing or
    doubled row there. Either set can then be used.
-4. **Units and gaps.** The unit in the file and the unit for results: ML/d, GL/d, m³/s, m³/d, m³/h, L/s,
+4. **Units and gaps.** The unit in the file (guessed from the column name where it says, e.g.
+   "Discharge (m3/s)") and the unit for results: ML/d, GL/d, m³/s, m³/d, m³/h, L/s,
    L/min, L/h, ML/h, ft³/s, US Mgal/d. Gap warning length (7 days by default), negative flows (missing or
    kept), and for sub-daily data the hour a day starts (midnight or 9 am).
 5. **Catchment and periods.** Catchment area (optional, for runoff in mm), the month the water year starts
@@ -153,6 +154,13 @@ pip install -e .            # or: pip install -e ".[app,test]"
 
 `examples/example_analysis.py` runs the whole thing from a script, with install notes for pip and conda
 at the top. `examples/make_example.py` writes the example record.
+
+## Figures and servers
+
+The figures are built without pyplot: each is a matplotlib `Figure` with its own Agg canvas. On Streamlit
+Cloud (Python 3.14, December 2026) pyplot handed out figures with a bare `FigureCanvasBase`, which can't be
+measured for the badge, and every page failed with "'FigureCanvasBase' object has no attribute
+'get_renderer'". `tests/test_core.py` checks the badge on such a canvas.
 
 ## Checks
 

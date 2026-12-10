@@ -67,3 +67,15 @@ def to_number(values):
     if not pd.api.types.is_numeric_dtype(s):
         s = s.astype(str).str.replace(',', '', regex=False).str.strip()
     return pd.to_numeric(s, errors='coerce').to_numpy(dtype=float)
+
+
+def guess_unit(column_name, default='ML/d'):
+    # the flow unit from a column name such as 'Discharge (m3/s)' or 'Flow L/s'. None found: default
+    n = str(column_name).lower().replace(' ', '').replace('³', '3').replace('^3', '3')
+    for pattern, unit in (('ml/d', 'ML/d'), ('ml/day', 'ML/d'), ('megalitres', 'ML/d'), ('gl/d', 'GL/d'),
+                          ('m3/s', 'm³/s'), ('cumec', 'm³/s'), ('m3s', 'm³/s'), ('m3/d', 'm³/d'), ('m3/h', 'm³/h'),
+                          ('ml/h', 'ML/h'), ('l/s', 'L/s'), ('l/min', 'L/min'), ('l/h', 'L/h'),
+                          ('cfs', 'ft³/s (cfs)'), ('ft3/s', 'ft³/s (cfs)'), ('mgd', 'US Mgal/d')):
+        if pattern in n:
+            return unit
+    return default
